@@ -1,0 +1,1210 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Wikitable Converter · Wikitext ⇄ CSV / Excel</title>
+    <link
+      rel="icon"
+      type="image/svg+xml"
+      href="{{ url_for('static', filename='favicon.svg') }}"
+    />
+    <meta name="theme-color" content="#14866d" />
+    <script src="https://cdn.tailwindcss.com"></script>
+    <style>
+      :root {
+        --wmf-blue: #3366cc;
+        --wmf-blue-dark: #2a4b8d;
+        --wmf-text: #202122;
+        --wmf-text-muted: #54595d;
+        --wmf-border: #a2a9b1;
+        --wmf-border-soft: #c8ccd1;
+        --wmf-bg: #f8f9fa;
+        --wmf-success: #14866d;
+        --wmf-success-bg: #d5fdf4;
+        --wmf-warning: #ac6600;
+        --wmf-error: #bf3c2c;
+        --tone-accent: #14866d; /* primary action — green, not blue */
+        --tone-accent-dk: #0e6852;
+        --tone-stripe: #f1f8f5;
+      }
+      body {
+        font-family:
+          -apple-system, BlinkMacSystemFont, "Segoe UI", "Helvetica Neue",
+          sans-serif;
+      }
+      .serif {
+        font-family: "Linux Libertine", "Georgia", serif;
+      }
+      .mono {
+        font-family: "SFMono-Regular", Consolas, "Liberation Mono", monospace;
+      }
+
+      /* Tab pills */
+      .tab {
+        background: white;
+        color: var(--wmf-text-muted);
+        border: 1px solid var(--wmf-border-soft);
+        transition: all 0.15s ease;
+      }
+      .tab:hover {
+        background: #f0f0f0;
+      }
+      .tab.active {
+        background: var(--tone-accent);
+        color: white;
+        border-color: var(--tone-accent);
+      }
+
+      /* Editor area */
+      .editor {
+        font-family: "SFMono-Regular", Consolas, "Liberation Mono", monospace;
+        font-size: 13px;
+        line-height: 1.55;
+        tab-size: 2;
+      }
+      .editor:focus {
+        outline: 2px solid var(--tone-accent);
+        outline-offset: -2px;
+      }
+
+      /* Wikitable preview — match real on-wiki look */
+      .preview-pane table.wikitable {
+        background: white;
+        color: var(--wmf-text);
+        margin: 1em 0;
+        border: 1px solid var(--wmf-border);
+        border-collapse: collapse;
+      }
+      .preview-pane table.wikitable > * > tr > th,
+      .preview-pane table.wikitable > * > tr > td {
+        border: 1px solid var(--wmf-border);
+        padding: 0.4em 0.6em;
+      }
+      .preview-pane table.wikitable > * > tr > th {
+        background: #eaecf0;
+        text-align: center;
+      }
+      .preview-pane h1,
+      .preview-pane h2,
+      .preview-pane h3 {
+        font-family: "Linux Libertine", Georgia, serif;
+        border-bottom: 1px solid var(--wmf-border-soft);
+        padding-bottom: 0.2em;
+      }
+      .preview-pane a {
+        color: var(--wmf-blue);
+      }
+      .preview-pane a.new {
+        color: #d33;
+      } /* redlinks */
+
+      /* Parsed-table grid */
+      .grid-table {
+        border: 1px solid var(--wmf-border-soft);
+        border-radius: 6px;
+        overflow: auto;
+        max-height: 360px;
+      }
+      .grid-table table {
+        width: 100%;
+        border-collapse: collapse;
+        font-size: 13px;
+      }
+      .grid-table th,
+      .grid-table td {
+        padding: 6px 10px;
+        border-bottom: 1px solid var(--wmf-border-soft);
+        text-align: left;
+        vertical-align: top;
+      }
+      .grid-table thead th {
+        background: var(--tone-stripe);
+        color: var(--tone-accent-dk);
+        font-weight: 600;
+        position: sticky;
+        top: 0;
+        border-bottom: 2px solid var(--tone-accent);
+      }
+      .grid-table tr:nth-child(even) td {
+        background: #fafbfc;
+      }
+
+      .chip {
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+        padding: 2px 10px;
+        border-radius: 999px;
+        font-size: 11px;
+        font-weight: 500;
+        background: var(--tone-stripe);
+        color: var(--tone-accent-dk);
+        border: 1px solid #c2e6db;
+      }
+    </style>
+  </head>
+  <body style="background: var(--wmf-bg); color: var(--wmf-text)">
+    <!-- ─── HEADER ─────────────────────────────────────────────── -->
+    <header
+      class="bg-white border-b"
+      style="border-color: var(--wmf-border-soft)"
+    >
+      <div
+        class="max-w-7xl mx-auto px-6 py-4 flex items-center justify-between gap-4"
+      >
+        <div class="flex items-center gap-3">
+          <!-- Square table glyph in accent color -->
+          <div
+            class="w-10 h-10 rounded-md flex items-center justify-center"
+            style="background: var(--tone-accent)"
+          >
+            <svg
+              width="22"
+              height="22"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="white"
+              stroke-width="2"
+              stroke-linecap="square"
+            >
+              <rect x="3" y="3" width="18" height="18" rx="1" />
+              <line x1="3" y1="9" x2="21" y2="9" />
+              <line x1="3" y1="15" x2="21" y2="15" />
+              <line x1="9" y1="3" x2="9" y2="21" />
+              <line x1="15" y1="3" x2="15" y2="21" />
+            </svg>
+          </div>
+          <div>
+            <h1
+              class="text-lg font-semibold serif"
+              style="color: var(--wmf-text)"
+            >
+              Wikitable Converter
+            </h1>
+            <div class="text-xs mono" style="color: var(--wmf-text-muted)">
+              Round-trip Wikitext ⇄ CSV / Excel
+            </div>
+          </div>
+        </div>
+
+        <div class="flex items-center gap-3">
+          <span id="rowCountChip" class="chip hidden">
+            <svg
+              width="11"
+              height="11"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="2.5"
+              stroke-linecap="square"
+            >
+              <rect x="3" y="3" width="18" height="18" />
+              <line x1="3" y1="9" x2="21" y2="9" />
+            </svg>
+            <span id="rowCountText">0 rows</span>
+          </span>
+          <a
+            href="#about"
+            class="text-sm hover:underline"
+            style="color: var(--wmf-blue)"
+            >About</a
+          >
+          <a
+            href="https://github.com/the-code-machine/wikitable-converter"
+            target="_blank"
+            rel="noopener"
+            class="text-sm hover:underline"
+            style="color: var(--wmf-blue)"
+            >Source</a
+          >
+        </div>
+      </div>
+    </header>
+
+    <main class="max-w-7xl mx-auto px-6 py-6">
+      <!-- ─── TAB SWITCHER ──────────────────────────────────────── -->
+      <div class="flex flex-wrap gap-2 mb-5">
+        <button
+          data-tab="w2s"
+          class="tab tab-btn active text-sm px-4 py-2 rounded-md flex items-center gap-2"
+        >
+          <svg
+            width="14"
+            height="14"
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="2"
+            stroke-linecap="square"
+          >
+            <path d="M3 7h18M3 12h18M3 17h18" />
+            <path d="m18 4 4 4-4 4" transform="translate(-3 -1)" />
+          </svg>
+          Wikitext → Spreadsheet
+        </button>
+        <button
+          data-tab="s2w"
+          class="tab tab-btn text-sm px-4 py-2 rounded-md flex items-center gap-2"
+        >
+          <svg
+            width="14"
+            height="14"
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="2"
+            stroke-linecap="square"
+          >
+            <rect x="3" y="3" width="18" height="18" />
+            <line x1="3" y1="9" x2="21" y2="9" />
+            <line x1="9" y1="3" x2="9" y2="21" />
+          </svg>
+          Spreadsheet → Wikitext
+        </button>
+        <button
+          data-tab="prv"
+          class="tab tab-btn text-sm px-4 py-2 rounded-md flex items-center gap-2"
+        >
+          <svg
+            width="14"
+            height="14"
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="2"
+            stroke-linecap="square"
+          >
+            <path d="M2 12s3-7 10-7 10 7 10 7-3 7-10 7S2 12 2 12z" />
+            <circle cx="12" cy="12" r="3" />
+          </svg>
+          Live Preview
+        </button>
+      </div>
+
+      <!-- ═══════════════════════════════════════════════════════ -->
+      <!-- TAB 1 — Wikitext → Spreadsheet                          -->
+      <!-- ═══════════════════════════════════════════════════════ -->
+      <section id="pane-w2s" class="tab-pane">
+        <div class="grid lg:grid-cols-2 gap-4">
+          <!-- LEFT — input -->
+          <div
+            class="bg-white rounded-md border"
+            style="border-color: var(--wmf-border-soft)"
+          >
+            <div
+              class="px-4 py-2.5 border-b flex items-center justify-between"
+              style="border-color: var(--wmf-border-soft)"
+            >
+              <span
+                class="text-xs uppercase tracking-wide font-semibold"
+                style="color: var(--wmf-text-muted)"
+                >Wikitext input</span
+              >
+              <button
+                id="loadSampleW2S"
+                class="text-xs underline"
+                style="color: var(--wmf-blue)"
+              >
+                Load sample
+              </button>
+            </div>
+            <textarea
+              id="wikitextIn"
+              spellcheck="false"
+              class="editor w-full p-4 outline-none border-0 resize-y"
+              style="height: 420px; background: white"
+              placeholder="Paste wikitext containing one or more {| ... |} tables"
+            ></textarea>
+            <div
+              class="px-4 py-3 border-t flex flex-wrap items-center gap-2"
+              style="border-color: var(--wmf-border-soft)"
+            >
+              <button
+                id="parseBtn"
+                class="text-sm px-4 py-2 rounded text-white font-medium"
+                style="background: var(--tone-accent)"
+              >
+                Parse tables
+              </button>
+              <button
+                id="clearW2SBtn"
+                class="text-sm px-3 py-2 rounded border bg-white"
+                style="
+                  border-color: var(--wmf-border-soft);
+                  color: var(--wmf-text);
+                "
+              >
+                Clear
+              </button>
+              <span
+                id="w2sStatus"
+                class="text-xs ml-auto"
+                style="color: var(--wmf-text-muted)"
+              ></span>
+            </div>
+          </div>
+
+          <!-- RIGHT — parsed tables -->
+          <div
+            class="bg-white rounded-md border flex flex-col"
+            style="border-color: var(--wmf-border-soft)"
+          >
+            <div
+              class="px-4 py-2.5 border-b flex items-center justify-between gap-2 flex-wrap"
+              style="border-color: var(--wmf-border-soft)"
+            >
+              <span
+                class="text-xs uppercase tracking-wide font-semibold"
+                style="color: var(--wmf-text-muted)"
+                >Detected tables</span
+              >
+              <div class="flex items-center gap-2">
+                <select
+                  id="tableSelector"
+                  class="text-xs px-2 py-1 rounded border bg-white hidden"
+                  style="border-color: var(--wmf-border-soft)"
+                ></select>
+                <button
+                  id="downloadCsvBtn"
+                  class="hidden text-xs px-3 py-1.5 rounded border font-medium"
+                  style="
+                    border-color: var(--tone-accent);
+                    color: var(--tone-accent);
+                  "
+                >
+                  Download CSV
+                </button>
+                <button
+                  id="downloadXlsxBtn"
+                  class="hidden text-xs px-3 py-1.5 rounded text-white font-medium"
+                  style="background: var(--tone-accent)"
+                >
+                  Download .xlsx
+                </button>
+              </div>
+            </div>
+
+            <div
+              id="parsedHost"
+              class="p-4 flex-1 overflow-auto"
+              style="min-height: 420px; background: #fcfcfd"
+            >
+              <div
+                id="parsedEmpty"
+                class="text-center text-sm h-full flex flex-col items-center justify-center gap-2"
+                style="color: var(--wmf-text-muted)"
+              >
+                <svg
+                  width="42"
+                  height="42"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-width="1.5"
+                  stroke-linecap="square"
+                  style="color: var(--wmf-border)"
+                >
+                  <rect x="3" y="3" width="18" height="18" rx="1" />
+                  <line x1="3" y1="9" x2="21" y2="9" />
+                  <line x1="9" y1="3" x2="9" y2="21" />
+                </svg>
+                <span
+                  >No tables yet. Paste wikitext and hit
+                  <strong>Parse tables</strong>.</span
+                >
+              </div>
+              <div id="parsedTable" class="grid-table hidden"></div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- ═══════════════════════════════════════════════════════ -->
+      <!-- TAB 2 — Spreadsheet → Wikitext                          -->
+      <!-- ═══════════════════════════════════════════════════════ -->
+      <section id="pane-s2w" class="tab-pane hidden">
+        <div class="grid lg:grid-cols-2 gap-4">
+          <!-- LEFT — input options -->
+          <div
+            class="bg-white rounded-md border"
+            style="border-color: var(--wmf-border-soft)"
+          >
+            <div
+              class="px-4 py-2.5 border-b text-xs uppercase tracking-wide font-semibold"
+              style="
+                border-color: var(--wmf-border-soft);
+                color: var(--wmf-text-muted);
+              "
+            >
+              CSV or .xlsx input
+            </div>
+
+            <div class="p-4 space-y-4">
+              <!-- File drop -->
+              <div
+                id="xlsxDrop"
+                class="border-2 border-dashed rounded-md p-6 text-center cursor-pointer transition"
+                style="border-color: var(--wmf-border)"
+              >
+                <svg
+                  class="mx-auto mb-2"
+                  width="32"
+                  height="32"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-width="1.5"
+                  stroke-linecap="square"
+                  style="color: var(--tone-accent)"
+                >
+                  <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
+                  <polyline points="17 8 12 3 7 8" />
+                  <line x1="12" y1="3" x2="12" y2="15" />
+                </svg>
+                <p class="text-sm" style="color: var(--wmf-text)">
+                  Drop a <span class="mono">.xlsx</span> file, or
+                  <span class="font-medium" style="color: var(--tone-accent)"
+                    >click to choose</span
+                  >
+                </p>
+                <p class="text-xs mt-1" style="color: var(--wmf-text-muted)">
+                  10 MB max · first sheet is used
+                </p>
+                <input
+                  type="file"
+                  id="xlsxInput"
+                  accept=".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+                  class="hidden"
+                />
+              </div>
+
+              <div
+                class="text-center text-xs uppercase tracking-wide"
+                style="color: var(--wmf-text-muted)"
+              >
+                — or paste CSV —
+              </div>
+
+              <textarea
+                id="csvIn"
+                spellcheck="false"
+                class="editor w-full p-3 rounded border outline-none resize-y"
+                style="
+                  height: 180px;
+                  border-color: var(--wmf-border-soft);
+                  background: white;
+                "
+                placeholder="Name,Country,Population&#10;Mumbai,India,20411000"
+              ></textarea>
+
+              <!-- Options -->
+              <div
+                class="border-t pt-3 space-y-2"
+                style="border-color: var(--wmf-border-soft)"
+              >
+                <label class="flex items-center gap-2 text-sm">
+                  <input
+                    type="checkbox"
+                    id="optSortable"
+                    checked
+                    class="accent-emerald-700"
+                  />
+                  <span>Add <span class="mono">class="sortable"</span></span>
+                </label>
+                <label class="flex items-center gap-2 text-sm">
+                  <span class="w-20" style="color: var(--wmf-text-muted)"
+                    >Caption</span
+                  >
+                  <input
+                    type="text"
+                    id="optCaption"
+                    placeholder="(optional)"
+                    class="flex-1 px-2 py-1 rounded border text-sm"
+                    style="border-color: var(--wmf-border-soft)"
+                  />
+                </label>
+              </div>
+
+              <button
+                id="convertS2WBtn"
+                class="w-full text-sm px-4 py-2.5 rounded text-white font-medium"
+                style="background: var(--tone-accent)"
+              >
+                Convert to wikitext
+              </button>
+              <span
+                id="s2wStatus"
+                class="block text-xs text-center"
+                style="color: var(--wmf-text-muted)"
+              ></span>
+            </div>
+          </div>
+
+          <!-- RIGHT — output -->
+          <div
+            class="bg-white rounded-md border flex flex-col"
+            style="border-color: var(--wmf-border-soft)"
+          >
+            <div
+              class="px-4 py-2.5 border-b flex items-center justify-between"
+              style="border-color: var(--wmf-border-soft)"
+            >
+              <span
+                class="text-xs uppercase tracking-wide font-semibold"
+                style="color: var(--wmf-text-muted)"
+                >Generated wikitext</span
+              >
+              <div class="flex items-center gap-2">
+                <button
+                  id="copyWikitextBtn"
+                  class="hidden text-xs px-3 py-1.5 rounded border font-medium"
+                  style="
+                    border-color: var(--tone-accent);
+                    color: var(--tone-accent);
+                  "
+                >
+                  Copy
+                </button>
+                <button
+                  id="previewFromS2WBtn"
+                  class="hidden text-xs px-3 py-1.5 rounded text-white font-medium"
+                  style="background: var(--tone-accent)"
+                >
+                  Open in Live Preview
+                </button>
+              </div>
+            </div>
+            <textarea
+              id="wikitextOut"
+              readonly
+              spellcheck="false"
+              class="editor w-full flex-1 p-4 outline-none border-0 resize-none"
+              style="min-height: 420px; background: #fcfcfd"
+              placeholder="Output appears here…"
+            ></textarea>
+          </div>
+        </div>
+      </section>
+
+      <!-- ═══════════════════════════════════════════════════════ -->
+      <!-- TAB 3 — Live Preview                                    -->
+      <!-- ═══════════════════════════════════════════════════════ -->
+      {% raw %}
+      <section id="pane-prv" class="tab-pane hidden">
+        <div class="grid lg:grid-cols-2 gap-4">
+          <!-- LEFT — wikitext source -->
+          <div
+            class="bg-white rounded-md border"
+            style="border-color: var(--wmf-border-soft)"
+          >
+            <div
+              class="px-4 py-2.5 border-b flex items-center justify-between"
+              style="border-color: var(--wmf-border-soft)"
+            >
+              <span
+                class="text-xs uppercase tracking-wide font-semibold"
+                style="color: var(--wmf-text-muted)"
+                >Wikitext source</span
+              >
+              <span class="text-xs mono" style="color: var(--wmf-text-muted)">
+                rendered via en.wikipedia API
+              </span>
+            </div>
+            <textarea
+              id="previewIn"
+              spellcheck="false"
+              class="editor w-full p-4 outline-none border-0 resize-y"
+              style="height: 460px; background: white"
+              placeholder='Paste any wikitext to render. E.g. == Hello ==&#10;{{ "{{" }}flag|India{{ "}}" }} is a country.'
+            ></textarea>
+            <div
+              class="px-4 py-3 border-t flex items-center gap-2"
+              style="border-color: var(--wmf-border-soft)"
+            >
+              <button
+                id="renderBtn"
+                class="text-sm px-4 py-2 rounded text-white font-medium"
+                style="background: var(--tone-accent)"
+              >
+                Render
+              </button>
+              <span
+                id="prvStatus"
+                class="text-xs ml-auto"
+                style="color: var(--wmf-text-muted)"
+              ></span>
+            </div>
+          </div>
+
+          <!-- RIGHT — rendered HTML -->
+          <div
+            class="bg-white rounded-md border"
+            style="border-color: var(--wmf-border-soft)"
+          >
+            <div
+              class="px-4 py-2.5 border-b text-xs uppercase tracking-wide font-semibold"
+              style="
+                border-color: var(--wmf-border-soft);
+                color: var(--wmf-text-muted);
+              "
+            >
+              Rendered output
+            </div>
+            <div
+              id="previewOut"
+              class="preview-pane p-5 overflow-auto serif"
+              style="min-height: 460px"
+            >
+              <div
+                class="text-center text-sm py-12"
+                style="color: var(--wmf-text-muted)"
+              >
+                The MediaWiki <span class="mono">action=parse</span> API will
+                render your wikitext here, including templates, links, and table
+                styling.
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- ─── ABOUT ─────────────────────────────────────────────── -->
+      <section id="about" class="mt-10">
+        <h2
+          class="text-lg font-semibold mb-3 serif"
+          style="color: var(--wmf-text)"
+        >
+          About this tool
+        </h2>
+        <div
+          class="bg-white rounded-md border p-5"
+          style="border-color: var(--wmf-border-soft)"
+        >
+          <dl class="grid sm:grid-cols-2 gap-x-8 gap-y-3 text-sm">
+            <div>
+              <dt class="font-medium" style="color: var(--wmf-text)">
+                Maintainer
+              </dt>
+              <dd class="mono" style="color: var(--wmf-text-muted)">
+                <a
+                  class="underline"
+                  style="color: var(--wmf-blue)"
+                  href="https://meta.wikimedia.org/wiki/User:Status_401"
+                  target="_blank"
+                  rel="noopener"
+                >
+                  Status 401
+                </a>
+              </dd>
+            </div>
+            <div>
+              <dt class="font-medium" style="color: var(--wmf-text)">
+                Phabricator
+              </dt>
+              <dd class="mono" style="color: var(--wmf-text-muted)">
+                <a
+                  class="underline"
+                  style="color: var(--wmf-blue)"
+                  href="https://phabricator.wikimedia.org/p/status-401/"
+                  target="_blank"
+                  rel="noopener"
+                >
+                  @Status-401
+                </a>
+              </dd>
+            </div>
+            <div>
+              <dt class="font-medium" style="color: var(--wmf-text)">
+                Source code
+              </dt>
+              <dd class="mono" style="color: var(--wmf-text-muted)">
+                <a
+                  class="underline"
+                  style="color: var(--wmf-blue)"
+                  href="https://github.com/the-code-machine/wikitable-converter"
+                  target="_blank"
+                  rel="noopener"
+                >
+                  github.com/the-code-machine/wikitable-converter
+                </a>
+              </dd>
+            </div>
+            <div>
+              <dt class="font-medium" style="color: var(--wmf-text)">Stack</dt>
+              <dd style="color: var(--wmf-text-muted)">
+                Flask · mwparserfromhell · openpyxl · MediaWiki Action API
+              </dd>
+            </div>
+            <div>
+              <dt class="font-medium" style="color: var(--wmf-text)">
+                License
+              </dt>
+              <dd class="mono" style="color: var(--wmf-text-muted)">MIT</dd>
+            </div>
+            <div>
+              <dt class="font-medium" style="color: var(--wmf-text)">
+                Privacy
+              </dt>
+              <dd style="color: var(--wmf-text-muted)">
+                Files processed in memory; live preview proxies wikitext to
+                en.wikipedia.org's public API.
+              </dd>
+            </div>
+          </dl>
+        </div>
+      </section>
+      {% endraw %}
+
+      <!-- ─── FOOTER ────────────────────────────────────────────── -->
+      <footer
+        class="mt-10 pt-5 border-t text-xs"
+        style="
+          border-color: var(--wmf-border-soft);
+          color: var(--wmf-text-muted);
+        "
+      >
+        <div class="flex flex-wrap items-center justify-between gap-3">
+          <div class="flex items-center gap-5">
+            <a
+              href="https://commons.wikimedia.org/"
+              target="_blank"
+              rel="noopener"
+              class="opacity-60 hover:opacity-100 transition"
+            >
+              <img
+                src="{{ url_for('static', filename='logos/commons.svg') }}"
+                alt="Wikimedia Commons"
+                class="h-5 w-auto"
+              />
+            </a>
+            <a
+              href="https://www.wikipedia.org/"
+              target="_blank"
+              rel="noopener"
+              class="opacity-60 hover:opacity-100 transition"
+            >
+              <img
+                src="{{ url_for('static', filename='logos/wikipedia.svg') }}"
+                alt="Wikipedia"
+                class="h-5 w-auto"
+              />
+            </a>
+            <a
+              href="https://www.wikidata.org/"
+              target="_blank"
+              rel="noopener"
+              class="opacity-60 hover:opacity-100 transition"
+            >
+              <img
+                src="{{ url_for('static', filename='logos/wikidata.svg') }}"
+                alt="Wikidata"
+                class="h-5 w-auto"
+              />
+            </a>
+          </div>
+          <div class="flex items-center gap-3">
+            <a
+              href="https://creativecommons.org/licenses/by-sa/4.0/"
+              target="_blank"
+              rel="noopener"
+              class="flex items-center gap-1.5 opacity-70 hover:opacity-100 transition"
+            >
+              <svg
+                width="16"
+                height="16"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="1.8"
+                stroke-linecap="round"
+                stroke-linejoin="round"
+                aria-hidden="true"
+              >
+                <circle cx="12" cy="12" r="10" />
+                <path
+                  d="M9.5 9.5a2.5 2.5 0 0 1 5 0M14.5 14.5a2.5 2.5 0 0 1-5 0"
+                />
+              </svg>
+              <span class="mono">CC BY-SA 4.0</span>
+            </a>
+            <span style="color: var(--wmf-border)">·</span>
+            <span>Code: <span class="mono">MIT</span></span>
+          </div>
+        </div>
+        <div class="mt-3 leading-relaxed">
+          Live preview rendering uses the
+          <a
+            class="underline"
+            style="color: var(--wmf-blue)"
+            href="https://www.mediawiki.org/wiki/API:Parsing_wikitext"
+            target="_blank"
+            rel="noopener"
+            >MediaWiki Action API</a
+          >. Wikimedia logos are trademarks of the Wikimedia Foundation, used
+          here for identification only. This tool is not affiliated with or
+          endorsed by the Wikimedia Foundation.
+        </div>
+      </footer>
+    </main>
+
+    <!-- ─── SCRIPT ─────────────────────────────────────────────── -->
+    <script>
+      // ─── TABS ────────────────────────────────────────────────
+      const tabBtns = document.querySelectorAll(".tab-btn");
+      const tabPanes = {
+        w2s: document.getElementById("pane-w2s"),
+        s2w: document.getElementById("pane-s2w"),
+        prv: document.getElementById("pane-prv"),
+      };
+      tabBtns.forEach((btn) =>
+        btn.addEventListener("click", () => {
+          tabBtns.forEach((b) => b.classList.remove("active"));
+          btn.classList.add("active");
+          Object.values(tabPanes).forEach((p) => p.classList.add("hidden"));
+          tabPanes[btn.dataset.tab].classList.remove("hidden");
+        }),
+      );
+
+      // ─── ROW COUNTER CHIP ────────────────────────────────────
+      const rowChip = document.getElementById("rowCountChip");
+      const rowChipText = document.getElementById("rowCountText");
+      function setChip(text) {
+        if (!text) {
+          rowChip.classList.add("hidden");
+          return;
+        }
+        rowChipText.textContent = text;
+        rowChip.classList.remove("hidden");
+      }
+
+      // ═══════════════════════════════════════════════════════════
+      // TAB 1 — Wikitext → Spreadsheet
+      // ═══════════════════════════════════════════════════════════
+      const wikitextIn = document.getElementById("wikitextIn");
+      const parseBtn = document.getElementById("parseBtn");
+      const clearW2SBtn = document.getElementById("clearW2SBtn");
+      const w2sStatus = document.getElementById("w2sStatus");
+      const tableSelector = document.getElementById("tableSelector");
+      const downloadCsvBtn = document.getElementById("downloadCsvBtn");
+      const downloadXlsxBtn = document.getElementById("downloadXlsxBtn");
+      const parsedTable = document.getElementById("parsedTable");
+      const parsedEmpty = document.getElementById("parsedEmpty");
+      const loadSampleW2S = document.getElementById("loadSampleW2S");
+
+      let parsedTables = [];
+
+      const SAMPLE_WIKITEXT = `{| class="wikitable sortable"
+|+ Major Indian rivers
+|-
+! River !! Length (km) !! Origin !! Mouth
+|-
+| [[Ganges]] || 2525 || Gangotri Glacier || [[Bay of Bengal]]
+|-
+| [[Brahmaputra]] || 2900 || Tibet || Bay of Bengal
+|-
+| [[Yamuna]] || 1376 || Yamunotri Glacier || Ganges
+|-
+| [[Godavari]] || 1465 || Trimbak, Maharashtra || Bay of Bengal
+|-
+| [[Narmada]] || 1312 || Amarkantak || [[Arabian Sea]]
+|}
+
+Some prose between tables doesn't matter.
+
+{| class="wikitable"
+! Capital !! State
+|-
+| Bhopal || Madhya Pradesh
+|-
+| Lucknow || Uttar Pradesh
+|}`;
+
+      loadSampleW2S.addEventListener("click", () => {
+        wikitextIn.value = SAMPLE_WIKITEXT;
+      });
+
+      clearW2SBtn.addEventListener("click", () => {
+        wikitextIn.value = "";
+        parsedTables = [];
+        renderParsed();
+        w2sStatus.textContent = "";
+        setChip("");
+      });
+
+      parseBtn.addEventListener("click", async () => {
+        const text = wikitextIn.value.trim();
+        if (!text) {
+          w2sStatus.textContent = "Paste some wikitext first.";
+          return;
+        }
+        w2sStatus.textContent = "Parsing…";
+        try {
+          const res = await fetch("/api/wikitext-to-tables", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ wikitext: text }),
+          });
+          const data = await res.json();
+          if (!res.ok) {
+            w2sStatus.innerHTML = `<span style="color: var(--wmf-error);">${data.error}</span>`;
+            return;
+          }
+          parsedTables = data.tables;
+          if (!parsedTables.length) {
+            w2sStatus.textContent = "No {| ... |} tables found.";
+            renderParsed();
+            return;
+          }
+          w2sStatus.innerHTML = `Found <strong>${data.table_count}</strong> table(s).`;
+          renderParsed();
+        } catch (e) {
+          w2sStatus.innerHTML = `<span style="color: var(--wmf-error);">Network error: ${e.message}</span>`;
+        }
+      });
+
+      function renderParsed() {
+        if (!parsedTables.length) {
+          tableSelector.classList.add("hidden");
+          downloadCsvBtn.classList.add("hidden");
+          downloadXlsxBtn.classList.add("hidden");
+          parsedTable.classList.add("hidden");
+          parsedEmpty.classList.remove("hidden");
+          setChip("");
+          return;
+        }
+        // populate selector
+        tableSelector.innerHTML = parsedTables
+          .map(
+            (t, i) =>
+              `<option value="${i}">Table ${i + 1} — ${t.length} × ${t[0]?.length || 0}</option>`,
+          )
+          .join("");
+        tableSelector.classList.remove("hidden");
+        downloadCsvBtn.classList.remove("hidden");
+        downloadXlsxBtn.classList.remove("hidden");
+        parsedEmpty.classList.add("hidden");
+        parsedTable.classList.remove("hidden");
+        showTable(0);
+      }
+
+      tableSelector.addEventListener("change", (e) =>
+        showTable(+e.target.value),
+      );
+
+      function showTable(idx) {
+        const rows = parsedTables[idx];
+        if (!rows) return;
+        const head = rows[0] || [];
+        const body = rows.slice(1);
+        const ths = head.map((h) => `<th>${escHtml(h)}</th>`).join("");
+        const trs = body
+          .map(
+            (r) =>
+              `<tr>${r.map((c) => `<td>${escHtml(c)}</td>`).join("")}</tr>`,
+          )
+          .join("");
+        parsedTable.innerHTML = `<table><thead><tr>${ths}</tr></thead><tbody>${trs}</tbody></table>`;
+        setChip(`${rows.length} rows · ${head.length} cols`);
+      }
+
+      downloadCsvBtn.addEventListener("click", () => {
+        const idx = +(tableSelector.value || 0);
+        downloadJSON("/api/wikitext-to-csv", {
+          wikitext: wikitextIn.value,
+          table_index: idx,
+        });
+      });
+      downloadXlsxBtn.addEventListener("click", () => {
+        downloadJSON("/api/wikitext-to-xlsx", { wikitext: wikitextIn.value });
+      });
+
+      async function downloadJSON(url, body) {
+        const res = await fetch(url, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(body),
+        });
+        if (!res.ok) {
+          const err = await res
+            .json()
+            .catch(() => ({ error: "Download failed" }));
+          w2sStatus.innerHTML = `<span style="color: var(--wmf-error);">${err.error}</span>`;
+          return;
+        }
+        const blob = await res.blob();
+        const dispo = res.headers.get("Content-Disposition") || "";
+        const m = dispo.match(/filename="?([^"]+)"?/);
+        const a = document.createElement("a");
+        a.href = URL.createObjectURL(blob);
+        a.download = m ? m[1] : "download";
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
+        setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+      }
+
+      // ═══════════════════════════════════════════════════════════
+      // TAB 2 — Spreadsheet → Wikitext
+      // ═══════════════════════════════════════════════════════════
+      const xlsxDrop = document.getElementById("xlsxDrop");
+      const xlsxInput = document.getElementById("xlsxInput");
+      const csvIn = document.getElementById("csvIn");
+      const optSortable = document.getElementById("optSortable");
+      const optCaption = document.getElementById("optCaption");
+      const convertS2WBtn = document.getElementById("convertS2WBtn");
+      const wikitextOut = document.getElementById("wikitextOut");
+      const copyWikitextBtn = document.getElementById("copyWikitextBtn");
+      const previewFromS2WBtn = document.getElementById("previewFromS2WBtn");
+      const s2wStatus = document.getElementById("s2wStatus");
+
+      xlsxDrop.addEventListener("click", () => xlsxInput.click());
+      ["dragover", "dragenter"].forEach((ev) =>
+        xlsxDrop.addEventListener(ev, (e) => {
+          e.preventDefault();
+          xlsxDrop.style.borderColor = "var(--tone-accent)";
+          xlsxDrop.style.background = "var(--tone-stripe)";
+        }),
+      );
+      ["dragleave", "drop"].forEach((ev) =>
+        xlsxDrop.addEventListener(ev, (e) => {
+          e.preventDefault();
+          xlsxDrop.style.borderColor = "var(--wmf-border)";
+          xlsxDrop.style.background = "white";
+        }),
+      );
+      xlsxDrop.addEventListener("drop", (e) => {
+        const f = e.dataTransfer.files[0];
+        if (f) handleXlsx(f);
+      });
+      xlsxInput.addEventListener("change", (e) => {
+        const f = e.target.files[0];
+        if (f) handleXlsx(f);
+        xlsxInput.value = "";
+      });
+
+      async function handleXlsx(file) {
+        s2wStatus.textContent = `Reading ${file.name}…`;
+        const fd = new FormData();
+        fd.append("file", file);
+        fd.append("sortable", optSortable.checked ? "true" : "false");
+        try {
+          const res = await fetch("/api/xlsx-to-wikitext", {
+            method: "POST",
+            body: fd,
+          });
+          const data = await res.json();
+          if (!res.ok) {
+            s2wStatus.innerHTML = `<span style="color: var(--wmf-error);">${data.error}</span>`;
+            return;
+          }
+          wikitextOut.value = data.wikitext;
+          s2wStatus.innerHTML = `Generated <strong>${data.row_count}×${data.col_count}</strong> wikitable.`;
+          setChip(`${data.row_count} rows · ${data.col_count} cols`);
+          copyWikitextBtn.classList.remove("hidden");
+          previewFromS2WBtn.classList.remove("hidden");
+        } catch (e) {
+          s2wStatus.innerHTML = `<span style="color: var(--wmf-error);">Network error: ${e.message}</span>`;
+        }
+      }
+
+      convertS2WBtn.addEventListener("click", async () => {
+        const csv = csvIn.value.trim();
+        if (!csv) {
+          s2wStatus.textContent = "Paste CSV or drop a file first.";
+          return;
+        }
+        s2wStatus.textContent = "Converting…";
+        try {
+          const res = await fetch("/api/csv-to-wikitext", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              csv,
+              sortable: optSortable.checked,
+              caption: optCaption.value || null,
+            }),
+          });
+          const data = await res.json();
+          if (!res.ok) {
+            s2wStatus.innerHTML = `<span style="color: var(--wmf-error);">${data.error}</span>`;
+            return;
+          }
+          wikitextOut.value = data.wikitext;
+          s2wStatus.innerHTML = `Generated <strong>${data.row_count}×${data.col_count}</strong> wikitable.`;
+          setChip(`${data.row_count} rows · ${data.col_count} cols`);
+          copyWikitextBtn.classList.remove("hidden");
+          previewFromS2WBtn.classList.remove("hidden");
+        } catch (e) {
+          s2wStatus.innerHTML = `<span style="color: var(--wmf-error);">Network error: ${e.message}</span>`;
+        }
+      });
+
+      copyWikitextBtn.addEventListener("click", async () => {
+        try {
+          await navigator.clipboard.writeText(wikitextOut.value);
+          const old = copyWikitextBtn.textContent;
+          copyWikitextBtn.textContent = "✓ Copied";
+          setTimeout(() => (copyWikitextBtn.textContent = old), 1200);
+        } catch {
+          wikitextOut.select();
+          document.execCommand("copy");
+        }
+      });
+
+      previewFromS2WBtn.addEventListener("click", () => {
+        document.getElementById("previewIn").value = wikitextOut.value;
+        document.querySelector('[data-tab="prv"]').click();
+        document.getElementById("renderBtn").click();
+      });
+
+      // ═══════════════════════════════════════════════════════════
+      // TAB 3 — Live Preview
+      // ═══════════════════════════════════════════════════════════
+      const previewIn = document.getElementById("previewIn");
+      const renderBtn = document.getElementById("renderBtn");
+      const previewOut = document.getElementById("previewOut");
+      const prvStatus = document.getElementById("prvStatus");
+
+      renderBtn.addEventListener("click", async () => {
+        const text = previewIn.value.trim();
+        if (!text) {
+          prvStatus.textContent = "Nothing to render.";
+          return;
+        }
+        prvStatus.textContent = "Calling MediaWiki API…";
+        try {
+          const res = await fetch("/api/preview", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ wikitext: text }),
+          });
+          const data = await res.json();
+          if (!res.ok) {
+            prvStatus.innerHTML = `<span style="color: var(--wmf-error);">${data.error}</span>`;
+            return;
+          }
+          previewOut.innerHTML = data.html;
+          prvStatus.innerHTML = `Rendered. <span class="mono">${(data.html.length / 1024).toFixed(1)} KB</span>`;
+        } catch (e) {
+          prvStatus.innerHTML = `<span style="color: var(--wmf-error);">Network error: ${e.message}</span>`;
+        }
+      });
+
+      // ─── HELPERS ─────────────────────────────────────────────
+      function escHtml(s) {
+        return String(s ?? "").replace(
+          /[&<>"']/g,
+          (c) =>
+            ({
+              "&": "&amp;",
+              "<": "&lt;",
+              ">": "&gt;",
+              '"': "&quot;",
+              "'": "&#39;",
+            })[c],
+        );
+      }
+    </script>
+  </body>
+</html>
